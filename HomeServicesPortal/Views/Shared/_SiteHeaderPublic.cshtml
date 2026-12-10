@@ -79,37 +79,6 @@
             ? "active" : "";
     }
 
-    string NavActive(string href)
-    {
-        if (string.IsNullOrWhiteSpace(href))
-        {
-            return "";
-        }
-
-        var link = href.Trim();
-        var hashIndex = link.IndexOf('#');
-        var pathOnly = hashIndex >= 0 ? link[..hashIndex] : link;
-        if (string.IsNullOrEmpty(pathOnly) || pathOnly == "/")
-        {
-            return path is "/" or "/home" or "/home/index" ? "active" : "";
-        }
-
-        // Hash-only homepage sections (#services) are active only on the home page.
-        if (hashIndex == 0)
-        {
-            return path is "/" or "/home" or "/home/index" ? "active" : "";
-        }
-
-        var normalized = pathOnly.TrimEnd('/').ToLowerInvariant();
-        var current = path.TrimEnd('/');
-        if (current == normalized || current.StartsWith(normalized + "/", StringComparison.OrdinalIgnoreCase))
-        {
-            return "active";
-        }
-
-        return "";
-    }
-
     IReadOnlyList<CmsMenuItem>? cmsNavItems = null;
     if (!isPortalUser)
     {
@@ -330,7 +299,7 @@
                         @foreach (var item in cmsNavItems)
                         {
                             <li class="@(item.IsSpacerBefore ? "hs-tab-link-spacer" : null)">
-                                <a class="hs-tab-link @NavActive(item.Url)" href="@item.Url">@item.Text</a>
+                                <a class="hs-tab-link @PublicNavActive.Class(path, item.Url)" href="@item.Url">@item.Text</a>
                             </li>
                         }
                     }
