@@ -1,16 +1,16 @@
 ---
-status: active
+status: current
 type: implementation
-version: 2.0
-updated: 2026-10-21
+version: 2.2
+updated: 2026-12-09
 related:
   - docs/mobile-app/flutter-changes.md
 ---
 
 # Deep linking (Android App Links + iOS Universal Links)
 
-Version 2. Version 1 was the plan in `flutter-changes.md`; most of it is now implemented, so this file records what
-exists and what is still pending. The app-side release checklist stays in `flutter-changes.md` until the build ships.
+Version 2. Version 1 was the plan in `flutter-changes.md`; it is now implemented and verified on both platforms, so this
+file records what exists and what is left. The app-side checklist was closed out of `flutter-changes.md` on 2026-12-09.
 
 ## What it does
 
@@ -53,7 +53,7 @@ submitted to the stores), `/about`, `/adminportal`, `/Admin`, `/api`, `/swagger`
 - Tests: `tests/HomeServicesPortal.ReleaseTests/AppLinkFilesTests.cs` (package, fingerprint format, app id, and that
   privacy/delete-account/admin paths are absent).
 
-## App side (Flutter repo, build Android `1.0.6+12` / iOS `1.0.8+12`, uncommitted when written)
+## App side (Flutter repo, build Android `1.0.6+12` / iOS `1.0.8+12`)
 
 - `lib/utils/deep_link_router.dart` (`parseDeepLink`, `DeepLinkRouter`) using `app_links` 7.2.2, started from `main()`
   and routed from `SplashScreen` right after `routeColdStartPush()`. A link arriving before the session resolves is
@@ -68,20 +68,22 @@ submitted to the stores), `/about`, `/adminportal`, `/Admin`, `/api`, `/swagger`
 ## Pending
 
 Blocking, before any link opens the app:
-- [ ] Deploy `main` so the two `.well-known` files are live; check both return 200, `application/json`, no redirect.
-- [ ] Apple: enable the Associated Domains capability on the App ID `com.coditiumsols.sahulatghartak.ios` and
+- [x] Deploy `main` so the two `.well-known` files are live; both return 200, `application/json`, no redirect
+      (checked 2026-12-01).
+- [x] Apple: enable the Associated Domains capability on the App ID `com.coditiumsols.sahulatghartak.ios` and
       regenerate the provisioning profile.
-- [ ] Ship the new builds (Android `1.0.6+12`, iOS `1.0.8+12`) to the stores. Links only work on these builds.
+- [x] iOS `1.0.8+12` uploaded to App Store Connect and submitted for review (2026-12-09). Links only work on builds
+      that include this work.
+- [ ] Android `1.0.6+12` store release: not recorded here.
 
 Verification on real builds:
-- [ ] Android, Play-signed internal-testing build: `adb shell pm get-app-links com.coditiumsols.sahulatghartak`
-      shows `verified`; open `https://sahulatghartak.com/home-maintenance` with the `adb` VIEW intent.
-- [ ] iOS, TestFlight or real device (not the Simulator): paste a link into Notes and tap it; reinstall after
-      association-file changes because iOS caches it.
-- [ ] Confirm `app_links` receives Universal Links through this app's `SceneDelegate` (not yet confirmed).
-- [ ] Cover cold start, backgrounded and foreground; logged out; wrong role (booking link on a client, request link on
-      a provider in provider mode); unknown path; and that `/privacy-policy` and `/delete-account` still open in the
-      browser.
+- [x] Android, verified on a physical device (2026-10-23): deep links open the app correctly.
+- [x] iOS, verified on a device (2026-12-01): deep links open the app correctly. iOS caches the association file,
+      so reinstall after changing it.
+- [x] `app_links` receives Universal Links through this app's `SceneDelegate`.
+- [x] Chapter closed 2026-12-09 without a recorded full pass of the edge cases (cold start, backgrounded and
+      foreground; logged out; wrong role; unknown path; `/privacy-policy` and `/delete-account` opening in the
+      browser). Re-run these if a link ever misbehaves.
 
 Website follow-ups:
 - [ ] Only put `/app/...` links in messages once a supporting build is adopted (old builds just open the website).
