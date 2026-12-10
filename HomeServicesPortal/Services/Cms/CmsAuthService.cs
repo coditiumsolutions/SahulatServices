@@ -1,7 +1,9 @@
 using System.Net.Http.Headers;
 using System.Text.Json;
+using HomeServicesPortal.Helpers;
 using HomeServicesPortal.Options;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 
 namespace HomeServicesPortal.Services.Cms;
@@ -21,17 +23,23 @@ public class CmsAuthService : ICmsAuthService
     private readonly HttpClient _httpClient;
     private readonly CmsOptions _options;
     private readonly IMemoryCache _cache;
+    private readonly IHostEnvironment _environment;
+    private readonly CmsAvailability _availability;
     private readonly ILogger<CmsAuthService> _logger;
 
     public CmsAuthService(
         HttpClient httpClient,
         IOptions<CmsOptions> options,
         IMemoryCache cache,
+        IHostEnvironment environment,
+        CmsAvailability availability,
         ILogger<CmsAuthService> logger)
     {
         _httpClient = httpClient;
         _options = options.Value;
         _cache = cache;
+        _environment = environment;
+        _availability = availability;
         _logger = logger;
     }
 
@@ -42,12 +50,22 @@ public class CmsAuthService : ICmsAuthService
             return cached;
         }
 
+        if (!CanRequestToken() || _availability.IsDown)
+        {
+            return null;
+        }
+
         await RefreshLock.WaitAsync(cancellationToken);
         try
         {
             if (_cache.TryGetValue(CacheKey, out cached) && !string.IsNullOrWhiteSpace(cached))
             {
                 return cached;
+            }
+
+            if (_availability.IsDown)
+            {
+                return null;
             }
 
             return await RequestAndCacheTokenAsync(cancellationToken);
@@ -58,17 +76,16 @@ public class CmsAuthService : ICmsAuthService
         }
     }
 
+    private bool CanRequestToken() =>
+        CmsEndpoints.Resolve(_options, _environment.IsDevelopment()) is not null
+        && !string.IsNullOrWhiteSpace(_options.ClientId)
+        && !string.IsNullOrWhiteSpace(_options.ClientSecret);
+
     private async Task<string?> RequestAndCacheTokenAsync(CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(_options.ClientId))
+        if (!CanRequestToken())
         {
-            _logger.LogWarning("CMS auth skipped: Cms:ClientId is not configured.");
-            return null;
-        }
-
-        if (string.IsNullOrWhiteSpace(_options.ClientSecret))
-        {
-            _logger.LogWarning("CMS auth skipped: Cms:ClientSecret is not configured.");
+            _logger.LogDebug("CMS auth skipped: CMS base URL or client credentials are not configured.");
             return null;
         }
 
@@ -97,11 +114,13 @@ public class CmsAuthService : ICmsAuthService
         }
         catch (OperationCanceledException ex)
         {
+            MarkDown();
             _logger.LogWarning(ex, "CMS token request timed out.");
             return null;
         }
         catch (HttpRequestException ex)
         {
+            MarkDown();
             _logger.LogWarning(ex, "CMS token request failed.");
             return null;
         }
@@ -110,6 +129,7 @@ public class CmsAuthService : ICmsAuthService
         {
             if (!response.IsSuccessStatusCode)
             {
+                MarkDown();
                 _logger.LogWarning("CMS token request returned status {StatusCode}.", (int)response.StatusCode);
                 _cache.Remove(CacheKey);
                 return null;
@@ -123,6 +143,7 @@ public class CmsAuthService : ICmsAuthService
             }
             catch (JsonException ex)
             {
+                MarkDown();
                 _logger.LogWarning(ex, "CMS token response was not valid JSON.");
                 _cache.Remove(CacheKey);
                 return null;
@@ -177,4 +198,7 @@ public class CmsAuthService : ICmsAuthService
             }
         }
     }
+
+    private void MarkDown() =>
+        _availability.MarkDown(TimeSpan.FromSeconds(_options.ClampFailureCooldownSeconds()));
 }

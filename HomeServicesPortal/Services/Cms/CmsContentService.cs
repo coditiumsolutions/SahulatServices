@@ -3,6 +3,7 @@ using HomeServicesPortal.Helpers;
 using HomeServicesPortal.Models.Cms;
 using HomeServicesPortal.Options;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 
 namespace HomeServicesPortal.Services.Cms;
@@ -15,32 +16,49 @@ public class CmsContentService : ICmsContentService
     private readonly ICmsGraphQlClient _graphQl;
     private readonly IMemoryCache _cache;
     private readonly CmsOptions _options;
+    private readonly IHostEnvironment _environment;
+    private readonly CmsAvailability _availability;
     private readonly ILogger<CmsContentService> _logger;
 
     public CmsContentService(
         ICmsGraphQlClient graphQl,
         IMemoryCache cache,
         IOptions<CmsOptions> options,
+        IHostEnvironment environment,
+        CmsAvailability availability,
         ILogger<CmsContentService> logger)
     {
         _graphQl = graphQl;
         _cache = cache;
         _options = options.Value;
+        _environment = environment;
+        _availability = availability;
         _logger = logger;
     }
 
     public async Task<CmsPage?> GetPageByPathAsync(string path, CancellationToken cancellationToken = default)
     {
+        var lookup = await LookupPageAsync(path, cancellationToken);
+        return lookup.Page;
+    }
+
+    public async Task<CmsPageLookup> LookupPageAsync(string path, CancellationToken cancellationToken = default)
+    {
         if (string.IsNullOrWhiteSpace(path))
         {
-            return null;
+            return CmsPageLookup.Unavailable;
         }
 
         path = path.Trim().Trim('/');
         var cacheKey = $"cms:page:{path}";
-        if (_cache.TryGetValue(cacheKey, out CmsPage? cached))
+        if (_cache.TryGetValue(cacheKey, out CmsPage? cached) && cached is not null)
         {
-            return cached;
+            return new CmsPageLookup(cached, confirmedMissing: false);
+        }
+
+        if (CmsEndpoints.Resolve(_options, _environment.IsDevelopment()) is null || _availability.IsDown)
+        {
+            return CmsPageLookup.Unavailable;
         }
 
         const string query = """
@@ -61,8 +79,8 @@ public class CmsContentService : ICmsContentService
             using var document = await _graphQl.ExecuteAsync(query, cancellationToken);
             if (document is null)
             {
-                _logger.LogWarning("CMS page lookup failed for path {Path}: GraphQL returned no document.", path);
-                return null;
+                _logger.LogDebug("CMS page lookup failed for path {Path}: GraphQL returned no document.", path);
+                return CmsPageLookup.Unavailable;
             }
 
             if (!document.RootElement.TryGetProperty("data", out var data)
@@ -70,7 +88,7 @@ public class CmsContentService : ICmsContentService
                 || pagesElement.ValueKind != JsonValueKind.Array)
             {
                 _logger.LogWarning("CMS page lookup failed for path {Path}: unexpected GraphQL shape.", path);
-                return null;
+                return CmsPageLookup.Unavailable;
             }
 
             CmsPage? match = null;
@@ -95,9 +113,7 @@ public class CmsContentService : ICmsContentService
                     metaDescription = GetString(seo, "metaDescription");
                 }
 
-                var cmsBase = string.IsNullOrWhiteSpace(_options.BaseUrl)
-                    ? "https://localhost:5001"
-                    : _options.BaseUrl.TrimEnd('/');
+                var cmsBase = CmsEndpoints.Resolve(_options, _environment.IsDevelopment()) ?? string.Empty;
 
                 match = new CmsPage
                 {
@@ -114,13 +130,13 @@ public class CmsContentService : ICmsContentService
 
             if (match is null || string.IsNullOrWhiteSpace(match.HtmlBody))
             {
-                _logger.LogWarning("CMS page not found or empty for path {Path}.", path);
-                return null;
+                _logger.LogDebug("CMS page not found or empty for path {Path}.", path);
+                return CmsPageLookup.Missing;
             }
 
             var minutes = _options.CacheDurationMinutes > 0 ? _options.CacheDurationMinutes : 10;
             _cache.Set(cacheKey, match, TimeSpan.FromMinutes(minutes));
-            return match;
+            return new CmsPageLookup(match, confirmedMissing: false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -129,7 +145,7 @@ public class CmsContentService : ICmsContentService
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "CMS page lookup failed for path {Path}.", path);
-            return null;
+            return CmsPageLookup.Unavailable;
         }
     }
 

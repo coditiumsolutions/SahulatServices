@@ -1,4 +1,5 @@
 @model HomeServicesPortal.Models.Cms.CmsPage
+@using HomeServicesPortal.Models.Cms
 @using HomeServicesPortal.Services.Cms
 @inject ICmsMenuService CmsMenuService
 @{
@@ -16,9 +17,18 @@
 
     var pagePath = (Model.Path ?? string.Empty).Trim().Trim('/').ToLowerInvariant();
     var pageMenuAlias = string.IsNullOrEmpty(pagePath) ? null : $"{pagePath}-menu";
-    var pageNavItems = pageMenuAlias is null
-        ? null
-        : await CmsMenuService.GetMenuByAliasAsync(pageMenuAlias);
+    IReadOnlyList<CmsMenuItem>? pageNavItems = null;
+    if (pageMenuAlias is not null)
+    {
+        try
+        {
+            pageNavItems = await CmsMenuService.GetMenuByAliasAsync(pageMenuAlias);
+        }
+        catch (Exception)
+        {
+            pageNavItems = null;
+        }
+    }
 
     string PageNavActive(string href)
     {

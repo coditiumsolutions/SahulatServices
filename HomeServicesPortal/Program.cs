@@ -10,6 +10,7 @@ using System.Text;
 using FirebaseAdmin;
 using Google.Apis.Auth.OAuth2;
 using HomeServicesPortal.Data;
+using HomeServicesPortal.Helpers;
 // using HomeServicesPortal.Infrastructure; // DevSqlTunnelBootstrap disabled
 using HomeServicesPortal.Hubs;
 using HomeServicesPortal.Interfaces;
@@ -48,6 +49,17 @@ void ConfigureSqlServer(DbContextOptionsBuilder options) =>
                 errorNumbersToAdd: null);
         }
     });
+
+static void ConfigureCmsApiClient(HttpClient client, CmsOptions opts, bool isDevelopment)
+{
+    var baseUrl = CmsEndpoints.Resolve(opts, isDevelopment);
+    if (baseUrl is not null)
+    {
+        client.BaseAddress = new Uri(baseUrl + "/");
+    }
+
+    client.Timeout = TimeSpan.FromSeconds(opts.ClampTimeoutSeconds());
+}
 
 builder.Services.AddDbContext<SahulatAppDbContext>(ConfigureSqlServer);
 builder.Services.AddDbContext<AppDbContext>(ConfigureSqlServer);
@@ -98,34 +110,43 @@ builder.Services.AddHttpClient<IStoreVersionChecker, StoreVersionChecker>(client
 builder.Services.Configure<OtpOptions>(builder.Configuration.GetSection(OtpOptions.SectionName));
 builder.Services.Configure<FileStorageOptions>(builder.Configuration.GetSection(FileStorageOptions.SectionName));
 builder.Services.Configure<CmsOptions>(builder.Configuration.GetSection(CmsOptions.SectionName));
+builder.Services.AddSingleton<CmsAvailability>();
+builder.Services.AddSingleton<CmsNotFoundCache>();
 builder.Services.AddHttpClient<ICmsAuthService, CmsAuthService>((sp, client) =>
-{
-    var opts = sp.GetRequiredService<IOptions<CmsOptions>>().Value;
-    var baseUrl = string.IsNullOrWhiteSpace(opts.BaseUrl) ? "https://localhost:5001" : opts.BaseUrl.TrimEnd('/');
-    client.BaseAddress = new Uri(baseUrl + "/");
-    client.Timeout = TimeSpan.FromSeconds(opts.TimeoutSeconds > 0 ? opts.TimeoutSeconds : 30);
-});
+    ConfigureCmsApiClient(client, sp.GetRequiredService<IOptions<CmsOptions>>().Value, isDevelopment));
 builder.Services.AddHttpClient<ICmsGraphQlClient, CmsGraphQlClient>((sp, client) =>
-{
-    var opts = sp.GetRequiredService<IOptions<CmsOptions>>().Value;
-    var baseUrl = string.IsNullOrWhiteSpace(opts.BaseUrl) ? "https://localhost:5001" : opts.BaseUrl.TrimEnd('/');
-    client.BaseAddress = new Uri(baseUrl + "/");
-    client.Timeout = TimeSpan.FromSeconds(opts.TimeoutSeconds > 0 ? opts.TimeoutSeconds : 30);
-});
+    ConfigureCmsApiClient(client, sp.GetRequiredService<IOptions<CmsOptions>>().Value, isDevelopment));
 // Proxies Orchard /media assets onto this site so CMS HTML image paths keep working.
-builder.Services.AddHttpClient("CmsMedia", (sp, client) =>
+// The development certificate bypass is Development-only. Production keeps normal TLS validation.
+var cmsMediaClient = builder.Services.AddHttpClient(CmsMediaProxy.HttpClientName, (sp, client) =>
 {
     var opts = sp.GetRequiredService<IOptions<CmsOptions>>().Value;
-    var baseUrl = string.IsNullOrWhiteSpace(opts.BaseUrl) ? "https://localhost:5001" : opts.BaseUrl.TrimEnd('/');
-    client.BaseAddress = new Uri(baseUrl + "/");
-    client.Timeout = TimeSpan.FromSeconds(opts.TimeoutSeconds > 0 ? opts.TimeoutSeconds : 30);
-}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+    var baseUrl = CmsEndpoints.Resolve(opts, isDevelopment);
+    if (baseUrl is not null)
+    {
+        client.BaseAddress = new Uri(baseUrl + "/");
+    }
+
+    client.Timeout = TimeSpan.FromSeconds(opts.ClampMediaTimeoutSeconds());
+});
+cmsMediaClient.ConfigurePrimaryHttpMessageHandler(() =>
 {
-    // Local CMS uses a development certificate; media proxy must still fetch images.
-    ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator
+    var handler = new HttpClientHandler
+    {
+        AllowAutoRedirect = false,
+        UseCookies = false
+    };
+    if (isDevelopment)
+    {
+        handler.ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
+    }
+
+    return handler;
 });
 builder.Services.AddScoped<ICmsContentService, CmsContentService>();
 builder.Services.AddScoped<ICmsMenuService, CmsMenuService>();
+builder.Services.AddScoped<ICmsCatchAllService, CmsCatchAllService>();
+builder.Services.AddSingleton<CmsMediaProxy>();
 builder.Services.AddScoped<IOtpService, OtpService>();
 builder.Services.AddScoped<ISmsService, DummySmsService>();
 builder.Services.AddScoped<IImageService, ImageService>();
@@ -148,8 +169,7 @@ builder.Services.AddHttpClient<INominatimService, NominatimService>((sp, client)
 
 builder.Services.AddSignalR();
 
-var jwtKey = builder.Configuration["Jwt:Key"]
-             ?? throw new InvalidOperationException("Jwt:Key is not configured in appsettings.");
+var jwtKey = JwtSigningKey.Require(builder.Configuration["Jwt:Key"]);
 var jwtIssuer = builder.Configuration["Jwt:Issuer"] ?? "SahulatGharTak";
 var jwtAudience = builder.Configuration["Jwt:Audience"] ?? "SahulatGharTakClients";
 
@@ -334,6 +354,18 @@ builder.Services.AddSwaggerGen(options =>
 
 var app = builder.Build();
 
+var resolvedCmsBase = CmsEndpoints.Resolve(
+    builder.Configuration.GetSection(CmsOptions.SectionName).Get<CmsOptions>() ?? new CmsOptions(),
+    isDevelopment);
+if (!string.IsNullOrWhiteSpace(builder.Configuration["Cms:BaseUrl"]) && resolvedCmsBase is null)
+{
+    app.Logger.LogWarning("Cms:BaseUrl is not an absolute http(s) URL. CMS integration is disabled.");
+}
+else if (resolvedCmsBase is null)
+{
+    app.Logger.LogInformation("CMS integration is disabled because Cms:BaseUrl is not configured.");
+}
+
 // Firebase Admin SDK (FCM). Missing/invalid credentials must not stop the portal from starting —
 // push sends are skipped (and logged) until Firebase:ServiceAccountPath is fixed.
 if (FirebaseApp.DefaultInstance == null)
@@ -438,27 +470,9 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 // Serve Orchard CMS media through this site so <img src="/media/..."> from CMS HTML works.
-app.MapGet("/media/{**path}", async (string path, IHttpClientFactory httpClientFactory, CancellationToken cancellationToken) =>
-{
-    if (string.IsNullOrWhiteSpace(path)
-        || path.Contains("..", StringComparison.Ordinal)
-        || path.StartsWith('/')
-        || Path.IsPathRooted(path))
-    {
-        return Results.NotFound();
-    }
-
-    var client = httpClientFactory.CreateClient("CmsMedia");
-    using var response = await client.GetAsync("media/" + path.TrimStart('/'), cancellationToken);
-    if (!response.IsSuccessStatusCode)
-    {
-        return Results.StatusCode((int)response.StatusCode);
-    }
-
-    var contentType = response.Content.Headers.ContentType?.ToString() ?? "application/octet-stream";
-    var bytes = await response.Content.ReadAsByteArrayAsync(cancellationToken);
-    return Results.File(bytes, contentType);
-});
+// Returns 404 without calling the CMS when Cms:BaseUrl is not configured outside Development.
+app.MapGet("/media/{**path}", (string path, CmsMediaProxy proxy, HttpContext httpContext, CancellationToken cancellationToken) =>
+    proxy.ProxyAsync(httpContext, path, cancellationToken));
 
 // App link verification files. Both must be served as application/json with no redirect.
 app.MapGet("/.well-known/assetlinks.json",

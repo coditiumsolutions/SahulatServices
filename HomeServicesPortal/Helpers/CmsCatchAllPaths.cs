@@ -17,6 +17,8 @@ public static class CmsCatchAllPaths
         "connect",
         "css",
         "dev",
+        "downloads",
+        "error",
         "favicon.ico",
         "health",
         "home",
@@ -26,14 +28,19 @@ public static class CmsCatchAllPaths
         "js",
         "lib",
         "login",
+        "logout",
+        "manifest.json",
         "media",
+        "preferences",
         "property-and-legal-services",
         "provider",
         "provider-dashboard",
         "robots.txt",
+        "signup",
         "sitemap.xml",
         "specialized-services",
         "swagger",
+        "switch-role",
         "uploads",
         ".well-known",
     };
@@ -57,7 +64,17 @@ public static class CmsCatchAllPaths
         }
 
         var trimmed = cmsPath.Trim().Trim('/');
-        if (trimmed.Length == 0 || trimmed.Contains("..", StringComparison.Ordinal))
+        if (trimmed.Length == 0 || trimmed.Length > 300)
+        {
+            return true;
+        }
+
+        if (trimmed.Contains("..", StringComparison.Ordinal)
+            || trimmed.Contains('\\')
+            || trimmed.Contains('%')
+            || trimmed.Contains('?')
+            || trimmed.Contains('#')
+            || trimmed.Contains('\0'))
         {
             return true;
         }
@@ -67,7 +84,26 @@ public static class CmsCatchAllPaths
             return true;
         }
 
-        var first = trimmed.Split('/', 2, StringSplitOptions.RemoveEmptyEntries)[0];
-        return ReservedFirstSegments.Contains(first);
+        var segments = trimmed.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Length == 0)
+        {
+            return true;
+        }
+
+        var first = segments[0];
+        if (first.StartsWith('.') || ReservedFirstSegments.Contains(first))
+        {
+            return true;
+        }
+
+        // File-like URLs (static assets, scanner probes) are not Orchard autoroutes.
+        var last = segments[^1];
+        var dot = last.LastIndexOf('.');
+        if (dot > 0 && dot < last.Length - 1)
+        {
+            return true;
+        }
+
+        return false;
     }
 }
