@@ -19,6 +19,7 @@ using HomeServicesPortal.Models.Api;
 using HomeServicesPortal.Options;
 using HomeServicesPortal.Repositories;
 using HomeServicesPortal.Services;
+using HomeServicesPortal.Services.Cms;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -96,6 +97,35 @@ builder.Services.AddScoped<IUpdateBlockReleaseService, UpdateBlockReleaseService
 builder.Services.AddHttpClient<IStoreVersionChecker, StoreVersionChecker>(client => client.Timeout = TimeSpan.FromSeconds(10));
 builder.Services.Configure<OtpOptions>(builder.Configuration.GetSection(OtpOptions.SectionName));
 builder.Services.Configure<FileStorageOptions>(builder.Configuration.GetSection(FileStorageOptions.SectionName));
+builder.Services.Configure<CmsOptions>(builder.Configuration.GetSection(CmsOptions.SectionName));
+builder.Services.AddHttpClient<ICmsAuthService, CmsAuthService>((sp, client) =>
+{
+    var opts = sp.GetRequiredService<IOptions<CmsOptions>>().Value;
+    var baseUrl = string.IsNullOrWhiteSpace(opts.BaseUrl) ? "https://localhost:5001" : opts.BaseUrl.TrimEnd('/');
+    client.BaseAddress = new Uri(baseUrl + "/");
+    client.Timeout = TimeSpan.FromSeconds(opts.TimeoutSeconds > 0 ? opts.TimeoutSeconds : 30);
+});
+builder.Services.AddHttpClient<ICmsGraphQlClient, CmsGraphQlClient>((sp, client) =>
+{
+    var opts = sp.GetRequiredService<IOptions<CmsOptions>>().Value;
+    var baseUrl = string.IsNullOrWhiteSpace(opts.BaseUrl) ? "https://localhost:5001" : opts.BaseUrl.TrimEnd('/');
+    client.BaseAddress = new Uri(baseUrl + "/");
+    client.Timeout = TimeSpan.FromSeconds(opts.TimeoutSeconds > 0 ? opts.TimeoutSeconds : 30);
+});
+// Proxies Orchard /media assets onto this site so CMS HTML image paths keep working.
+builder.Services.AddHttpClient("CmsMedia", (sp, client) =>
+{
+    var opts = sp.GetRequiredService<IOptions<CmsOptions>>().Value;
+    var baseUrl = string.IsNullOrWhiteSpace(opts.BaseUrl) ? "https://localhost:5001" : opts.BaseUrl.TrimEnd('/');
+    client.BaseAddress = new Uri(baseUrl + "/");
+    client.Timeout = TimeSpan.FromSeconds(opts.TimeoutSeconds > 0 ? opts.TimeoutSeconds : 30);
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+{
+    // Local CMS uses a development certificate; media proxy must still fetch images.
+    ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator
+});
+builder.Services.AddScoped<ICmsContentService, CmsContentService>();
+builder.Services.AddScoped<ICmsMenuService, CmsMenuService>();
 builder.Services.AddScoped<IOtpService, OtpService>();
 builder.Services.AddScoped<ISmsService, DummySmsService>();
 builder.Services.AddScoped<IImageService, ImageService>();
@@ -407,6 +437,29 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
+// Serve Orchard CMS media through this site so <img src="/media/..."> from CMS HTML works.
+app.MapGet("/media/{**path}", async (string path, IHttpClientFactory httpClientFactory, CancellationToken cancellationToken) =>
+{
+    if (string.IsNullOrWhiteSpace(path)
+        || path.Contains("..", StringComparison.Ordinal)
+        || path.StartsWith('/')
+        || Path.IsPathRooted(path))
+    {
+        return Results.NotFound();
+    }
+
+    var client = httpClientFactory.CreateClient("CmsMedia");
+    using var response = await client.GetAsync("media/" + path.TrimStart('/'), cancellationToken);
+    if (!response.IsSuccessStatusCode)
+    {
+        return Results.StatusCode((int)response.StatusCode);
+    }
+
+    var contentType = response.Content.Headers.ContentType?.ToString() ?? "application/octet-stream";
+    var bytes = await response.Content.ReadAsByteArrayAsync(cancellationToken);
+    return Results.File(bytes, contentType);
+});
+
 // App link verification files. Both must be served as application/json with no redirect.
 app.MapGet("/.well-known/assetlinks.json",
     () => Results.Content(HomeServicesPortal.Helpers.AppLinkFiles.BuildAssetLinks(), "application/json"));
@@ -418,11 +471,78 @@ app.MapGet("/.well-known/apple-app-site-association",
 app.MapGet("/app", () => Results.Redirect("/Home/DownloadApp"));
 app.MapGet("/app/{**rest}", () => Results.Redirect("/Home/DownloadApp"));
 
+// Temporary CMS GraphQL connectivity check — Development only. Remove when integration is verified.
+if (app.Environment.IsDevelopment())
+{
+    app.MapGet("/dev/cms-test", async (ICmsGraphQlClient cmsGraphQl, CancellationToken cancellationToken) =>
+    {
+        try
+        {
+            using var document = await cmsGraphQl.ExecuteAsync("{ __typename }", cancellationToken);
+            if (document is null)
+            {
+                return Results.Json(new
+                {
+                    success = false,
+                    typename = (string?)null,
+                    error = "CMS GraphQL request failed."
+                });
+            }
+
+            string? typename = null;
+            if (document.RootElement.TryGetProperty("data", out var data)
+                && data.TryGetProperty("__typename", out var typenameElement))
+            {
+                typename = typenameElement.GetString();
+            }
+
+            if (string.IsNullOrWhiteSpace(typename))
+            {
+                return Results.Json(new
+                {
+                    success = false,
+                    typename = (string?)null,
+                    error = "CMS GraphQL response did not include __typename."
+                });
+            }
+
+            return Results.Json(new
+            {
+                success = true,
+                typename,
+                error = (string?)null
+            });
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            // No exception details, tokens, or response bodies in the payload or logs here.
+            return Results.Json(new
+            {
+                success = false,
+                typename = (string?)null,
+                error = "CMS GraphQL request failed."
+            });
+        }
+    });
+}
+
 app.MapControllerRoute(
     name: "default",
     pattern: "{controller=Home}/{action=Index}/{id?}");
 app.MapControllers();
 app.MapHub<LocationTrackingHub>("/hubs/location");
 app.MapHub<AdminNotificationsHub>("/hubs/admin-notifications");
+
+// Any published Orchard Autoroute path (e.g. /about-sahulatghartak). Keep last so APIs and
+// dedicated public routes win. HomeController.CmsCatchAll returns 404 for unknown/reserved paths.
+app.MapControllerRoute(
+    name: "cms-catch-all",
+    pattern: "{*cmsPath}",
+    defaults: new { controller = "Home", action = "CmsCatchAll" },
+    constraints: new { cmsPath = @".+" });
 
 app.Run();

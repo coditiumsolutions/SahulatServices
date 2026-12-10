@@ -785,6 +785,42 @@
     padding: 3rem 0 3.5rem;
 }
 
+/* Page-specific CMS submenu (menu alias = {page-path}-menu) */
+.cms-page-nav {
+    background: #f7f9fc;
+    border-bottom: 1px solid #e4eaf2;
+}
+
+.cms-page-nav-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem 0.15rem;
+    list-style: none;
+    margin: 0;
+    padding: 0.65rem 0;
+}
+
+.cms-page-nav-link {
+    display: inline-block;
+    padding: 0.45rem 0.85rem;
+    color: var(--hs-navy, #12263f);
+    text-decoration: none;
+    font-weight: 600;
+    font-size: 0.92rem;
+    border-radius: 999px;
+}
+
+.cms-page-nav-link:hover,
+.cms-page-nav-link:focus {
+    color: var(--hs-maroon, #8b1e3f);
+    background: rgba(139, 30, 63, 0.06);
+}
+
+.cms-page-nav-link.active {
+    color: #fff;
+    background: var(--hs-maroon, #8b1e3f);
+}
+
 .legal-content h2 {
     font-family: "Libre Baskerville", Georgia, serif;
     color: var(--hs-navy);
@@ -865,6 +901,71 @@
 .delete-account-success i {
     font-size: 3.5rem;
     color: #1e8e3e;
+}
+
+/* About page body from CMS (WYSIWYG / semantic HTML) */
+.about-cms-body {
+    max-width: 820px;
+}
+
+.about-cms-body > h2:first-child,
+.about-cms-body .public-section-title {
+    margin-top: 0;
+}
+
+.about-cms-body h2 {
+    font-family: "Libre Baskerville", Georgia, serif;
+    color: var(--hs-navy);
+    font-size: clamp(1.4rem, 2.2vw, 1.75rem);
+    margin: 2rem 0 1rem;
+}
+
+.about-cms-body h3 {
+    font-family: "Libre Baskerville", Georgia, serif;
+    color: var(--hs-navy);
+    font-size: 1.25rem;
+    margin: 1.25rem 0 0.65rem;
+}
+
+.about-cms-body p {
+    color: #3d5168;
+    line-height: 1.7;
+    margin-bottom: 1rem;
+}
+
+.about-cms-body blockquote {
+    max-width: 820px;
+    margin: 0 0 2.5rem;
+    padding: 1.75rem 1.5rem 1.75rem 1.75rem;
+    border-left: 4px solid var(--hs-maroon, #8b1e3f);
+    background: #f7f9fc;
+    border-radius: 0 14px 14px 0;
+}
+
+.about-cms-body blockquote p:first-child {
+    font-family: "Libre Baskerville", Georgia, serif;
+    font-size: clamp(1.2rem, 2.4vw, 1.55rem);
+    color: var(--hs-navy);
+    margin-bottom: 0.85rem;
+}
+
+.about-cms-body blockquote p:not(:first-child),
+.about-cms-body blockquote footer {
+    color: #5c6b7f;
+    line-height: 1.65;
+    font-size: 0.95rem;
+}
+
+.about-cms-body a.btn {
+    margin: 0.25rem 0.35rem 0.25rem 0;
+}
+
+.about-cms-body img {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    margin: 1rem 0 1.25rem;
+    border-radius: 12px;
 }
 
 /* About page + homepage teaser */

@@ -1,0 +1,88 @@
+@model HomeServicesPortal.Models.Cms.CmsPage
+@using HomeServicesPortal.Services.Cms
+@inject ICmsMenuService CmsMenuService
+@{
+    Layout = "_PublicLayout";
+    ViewData["Title"] = !string.IsNullOrWhiteSpace(Model.MetaTitle) ? Model.MetaTitle : Model.Title;
+    ViewData["Description"] = Model.MetaDescription
+        ?? Model.ShortDescription
+        ?? Model.Title;
+
+    var currentPath = (Context.Request.Path.Value ?? "/").TrimEnd('/').ToLowerInvariant();
+    if (string.IsNullOrEmpty(currentPath))
+    {
+        currentPath = "/";
+    }
+
+    var pagePath = (Model.Path ?? string.Empty).Trim().Trim('/').ToLowerInvariant();
+    var pageMenuAlias = string.IsNullOrEmpty(pagePath) ? null : $"{pagePath}-menu";
+    var pageNavItems = pageMenuAlias is null
+        ? null
+        : await CmsMenuService.GetMenuByAliasAsync(pageMenuAlias);
+
+    string PageNavActive(string href)
+    {
+        if (string.IsNullOrWhiteSpace(href))
+        {
+            return "";
+        }
+
+        var link = href.Trim();
+        var hashIndex = link.IndexOf('#');
+        var pathOnly = (hashIndex >= 0 ? link[..hashIndex] : link).TrimEnd('/');
+        if (string.IsNullOrEmpty(pathOnly))
+        {
+            pathOnly = "/";
+        }
+
+        if (!pathOnly.StartsWith('/'))
+        {
+            pathOnly = "/" + pathOnly;
+        }
+
+        pathOnly = pathOnly.ToLowerInvariant();
+        if (currentPath == pathOnly || currentPath.StartsWith(pathOnly + "/", StringComparison.Ordinal))
+        {
+            return "active";
+        }
+
+        return "";
+    }
+}
+
+<section class="public-hero legal-hero">
+    <div class="container public-hero-content">
+        <p class="text-uppercase fw-semibold mb-2 opacity-75" style="letter-spacing: 0.12em; font-size: 0.8rem;">
+            Sahulat Ghar Tak
+        </p>
+        <h1>@Model.Title</h1>
+        @if (!string.IsNullOrWhiteSpace(Model.ShortDescription))
+        {
+            <p class="lead mb-0">@Model.ShortDescription</p>
+        }
+    </div>
+</section>
+
+@if (pageNavItems is { Count: > 0 })
+{
+    <nav class="cms-page-nav" aria-label="@(Model.Title) sections">
+        <div class="container">
+            <ul class="cms-page-nav-list">
+                @foreach (var item in pageNavItems)
+                {
+                    <li>
+                        <a class="cms-page-nav-link @PageNavActive(item.Url)" href="@item.Url">@item.Text</a>
+                    </li>
+                }
+            </ul>
+        </div>
+    </nav>
+}
+
+<section class="public-section">
+    <div class="container">
+        <div class="about-cms-body legal-content">
+            @Html.Raw(Model.HtmlBody)
+        </div>
+    </div>
+</section>

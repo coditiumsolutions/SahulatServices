@@ -1,3 +1,6 @@
+@using HomeServicesPortal.Models.Cms
+@using HomeServicesPortal.Services.Cms
+@inject ICmsMenuService CmsMenuService
 @{
     var path = (Context.Request.Path.Value ?? "/").ToLowerInvariant();
     var userType = User.FindFirst("UserType")?.Value;
@@ -74,6 +77,43 @@
         return path.Contains($"/{segment}", StringComparison.OrdinalIgnoreCase)
             || path.EndsWith($"/{segment}", StringComparison.OrdinalIgnoreCase)
             ? "active" : "";
+    }
+
+    string NavActive(string href)
+    {
+        if (string.IsNullOrWhiteSpace(href))
+        {
+            return "";
+        }
+
+        var link = href.Trim();
+        var hashIndex = link.IndexOf('#');
+        var pathOnly = hashIndex >= 0 ? link[..hashIndex] : link;
+        if (string.IsNullOrEmpty(pathOnly) || pathOnly == "/")
+        {
+            return path is "/" or "/home" or "/home/index" ? "active" : "";
+        }
+
+        // Hash-only homepage sections (#services) are active only on the home page.
+        if (hashIndex == 0)
+        {
+            return path is "/" or "/home" or "/home/index" ? "active" : "";
+        }
+
+        var normalized = pathOnly.TrimEnd('/').ToLowerInvariant();
+        var current = path.TrimEnd('/');
+        if (current == normalized || current.StartsWith(normalized + "/", StringComparison.OrdinalIgnoreCase))
+        {
+            return "active";
+        }
+
+        return "";
+    }
+
+    IReadOnlyList<CmsMenuItem>? cmsNavItems = null;
+    if (!isPortalUser)
+    {
+        cmsNavItems = await CmsMenuService.GetMainMenuAsync();
     }
 }
 
@@ -278,27 +318,39 @@
             else
             {
                 <ul class="hs-tab-nav">
-                    <li>
-                        <a class="hs-tab-link @TabActive("home")" href="/">Home</a>
-                    </li>
-                    <li>
-                        <a class="hs-tab-link @(path.StartsWith("/about") ? "active" : "")" href="/about">About</a>
-                    </li>
-                    <li>
-                        <a class="hs-tab-link @TabActive("services")" href="/#services">Services</a>
-                    </li>
-                    <li>
-                        <a class="hs-tab-link @TabActive("providers")" href="/#providers">Providers</a>
-                    </li>
-                    <li>
-                        <a class="hs-tab-link @TabActive("how-it-works")" href="/#how-it-works">How It Works</a>
-                    </li>
-                    <li>
-                        <a class="hs-tab-link @TabActive("contact")" href="/#contact">Contact</a>
-                    </li>
-                    <li class="hs-tab-link-spacer">
-                        <a class="hs-tab-link @TabActive("downloadapp")" href="/Home/DownloadApp">Download App</a>
-                    </li>
+                    @if (cmsNavItems is { Count: > 0 })
+                    {
+                        @foreach (var item in cmsNavItems)
+                        {
+                            <li class="@(item.IsSpacerBefore ? "hs-tab-link-spacer" : null)">
+                                <a class="hs-tab-link @NavActive(item.Url)" href="@item.Url">@item.Text</a>
+                            </li>
+                        }
+                    }
+                    else
+                    {
+                        <li>
+                            <a class="hs-tab-link @TabActive("home")" href="/">Home</a>
+                        </li>
+                        <li>
+                            <a class="hs-tab-link @(path.StartsWith("/about") ? "active" : "")" href="/about">About</a>
+                        </li>
+                        <li>
+                            <a class="hs-tab-link @TabActive("services")" href="/#services">Services</a>
+                        </li>
+                        <li>
+                            <a class="hs-tab-link @TabActive("providers")" href="/#providers">Providers</a>
+                        </li>
+                        <li>
+                            <a class="hs-tab-link @TabActive("how-it-works")" href="/#how-it-works">How It Works</a>
+                        </li>
+                        <li>
+                            <a class="hs-tab-link @TabActive("contact")" href="/#contact">Contact</a>
+                        </li>
+                        <li class="hs-tab-link-spacer">
+                            <a class="hs-tab-link @TabActive("downloadapp")" href="/Home/DownloadApp">Download App</a>
+                        </li>
+                    }
                 </ul>
             }
         </div>

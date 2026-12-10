@@ -5,10 +5,13 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using HomeServicesPortal.Data;
 using HomeServicesPortal.DTOs;
+using HomeServicesPortal.Helpers;
 using HomeServicesPortal.Interfaces;
 using HomeServicesPortal.Models;
+using HomeServicesPortal.Models.Cms;
 using HomeServicesPortal.Models.ViewModels;
 using HomeServicesPortal.Services;
+using HomeServicesPortal.Services.Cms;
 
 namespace HomeServicesPortal.Controllers;
 
@@ -19,6 +22,7 @@ public class HomeController : Controller
     private readonly AppDbContext _db;
     private readonly IMemoryCache _cache;
     private readonly IServicePillarService _pillars;
+    private readonly ICmsContentService _cmsContent;
 
     private const string HomeStatsCacheKey = "home-public-stats";
 
@@ -27,13 +31,15 @@ public class HomeController : Controller
         IAuthService authService,
         AppDbContext db,
         IMemoryCache cache,
-        IServicePillarService pillars)
+        IServicePillarService pillars,
+        ICmsContentService cmsContent)
     {
         _logger = logger;
         _authService = authService;
         _db = db;
         _cache = cache;
         _pillars = pillars;
+        _cmsContent = cmsContent;
     }
 
     public async Task<IActionResult> Index(CancellationToken cancellationToken)
@@ -114,20 +120,50 @@ public class HomeController : Controller
     }
 
     [Route("/about")]
-    public IActionResult About()
+    public async Task<IActionResult> About(CancellationToken cancellationToken)
     {
         if (RedirectSignedInUser() is { } redirect)
         {
             return redirect;
         }
 
-        return View();
+        // Prefer Orchard CMS content; fall back to the hard-coded Razor page if CMS is down.
+        var cmsPage = await _cmsContent.GetPageByPathAsync("about", cancellationToken);
+        return View(cmsPage);
     }
 
     [Route("/privacy-policy")]
-    public IActionResult Privacy()
+    public async Task<IActionResult> Privacy(CancellationToken cancellationToken)
     {
-        return View();
+        // Prefer Orchard CMS content; fall back to the hard-coded Razor page if CMS is down.
+        var cmsPage = await _cmsContent.GetPageByPathAsync("privacy-policy", cancellationToken);
+        return View(cmsPage);
+    }
+
+    /// <summary>
+    /// Serves any other published Orchard page by Autoroute path (e.g. /about-sahulatghartak).
+    /// Registered last in Program.cs so dedicated routes stay in control.
+    /// </summary>
+    public async Task<IActionResult> CmsCatchAll(string cmsPath, CancellationToken cancellationToken)
+    {
+        if (RedirectSignedInUser() is { } redirect)
+        {
+            return redirect;
+        }
+
+        if (CmsCatchAllPaths.IsReserved(cmsPath))
+        {
+            return NotFound();
+        }
+
+        var path = cmsPath.Trim().Trim('/');
+        var cmsPage = await _cmsContent.GetPageByPathAsync(path, cancellationToken);
+        if (cmsPage is null)
+        {
+            return NotFound();
+        }
+
+        return View("CmsPage", cmsPage);
     }
 
     [Route("/terms-and-conditions")]
