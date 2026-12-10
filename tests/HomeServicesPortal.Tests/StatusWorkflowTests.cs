@@ -1,7 +1,10 @@
+using HomeServicesPortal.Data;
 using HomeServicesPortal.Entities;
 using HomeServicesPortal.Models.Api;
 using HomeServicesPortal.Models.ViewModels;
 using HomeServicesPortal.Services;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace HomeServicesPortal.Tests;
@@ -68,6 +71,15 @@ public class StatusWorkflowTests
         return booking.Uid;
     }
 
+    private static readonly IServiceScopeFactory ScopeFactory =
+        new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
+
+    private static CustomerServiceRequestService CreateRequestService(AppDbContext db) =>
+        new(db, ScopeFactory, NullLogger<CustomerServiceRequestService>.Instance);
+
+    private static BookingService CreateBookingService(AppDbContext db) =>
+        new(db, new PaymentService(db), new CommissionRuleService(db), ScopeFactory, NullLogger<BookingService>.Instance);
+
     private async Task DeleteRequestAndBookingAsync(int requestUid, int? bookingUid)
     {
         await using var db = _fixture.CreateContext();
@@ -92,7 +104,7 @@ public class StatusWorkflowTests
         try
         {
             await using var db = _fixture.CreateContext();
-            var service = new CustomerServiceRequestService(db);
+            var service = CreateRequestService(db);
 
             var (success, error, data) = await service.UpdateRequestAsync(new UpdateCustomerServiceRequestDto
             {
@@ -121,7 +133,7 @@ public class StatusWorkflowTests
         try
         {
             await using var db = _fixture.CreateContext();
-            var service = new CustomerServiceRequestService(db);
+            var service = CreateRequestService(db);
 
             var (success, error, data) = await service.UpdateRequestAsync(new UpdateCustomerServiceRequestDto
             {
@@ -154,7 +166,7 @@ public class StatusWorkflowTests
         try
         {
             await using var db = _fixture.CreateContext();
-            var service = new CustomerServiceRequestService(db);
+            var service = CreateRequestService(db);
 
             var (success, _, data) = await service.GetRequestByIdAsync(requestUid);
 
@@ -179,7 +191,7 @@ public class StatusWorkflowTests
             bookingUid = await InsertBookingAsync(requestUid, "Accepted");
 
             await using var db = _fixture.CreateContext();
-            var service = new CustomerServiceRequestService(db);
+            var service = CreateRequestService(db);
             var (success, _, data) = await service.GetRequestByIdAsync(requestUid);
 
             Assert.True(success);
@@ -203,7 +215,7 @@ public class StatusWorkflowTests
             bookingUid = await InsertBookingAsync(requestUid, "Accepted");
 
             await using var db = _fixture.CreateContext();
-            var service = new CustomerServiceRequestService(db);
+            var service = CreateRequestService(db);
             var (success, _, data) = await service.GetRequestByIdAsync(requestUid);
 
             Assert.True(success);
@@ -225,7 +237,7 @@ public class StatusWorkflowTests
             bookingUid = await InsertBookingAsync(requestUid, "In Progress");
 
             await using var db = _fixture.CreateContext();
-            var service = new CustomerServiceRequestService(db);
+            var service = CreateRequestService(db);
             var (success, _, data) = await service.GetRequestByIdAsync(requestUid);
 
             Assert.True(success);
@@ -249,7 +261,7 @@ public class StatusWorkflowTests
             bookingUid = await InsertBookingAsync(requestUid, bookingStatus);
 
             await using var db = _fixture.CreateContext();
-            var service = new CustomerServiceRequestService(db);
+            var service = CreateRequestService(db);
             var (success, _, data) = await service.GetRequestByIdAsync(requestUid);
 
             Assert.True(success);
@@ -271,7 +283,7 @@ public class StatusWorkflowTests
             bookingUid = await InsertBookingAsync(requestUid, "Cancelled");
 
             await using var db = _fixture.CreateContext();
-            var service = new CustomerServiceRequestService(db);
+            var service = CreateRequestService(db);
             var (success, _, data) = await service.GetRequestByIdAsync(requestUid);
 
             Assert.True(success);
@@ -297,7 +309,7 @@ public class StatusWorkflowTests
             bookingUid = await InsertBookingAsync(requestUid, "Closed");
 
             await using var db = _fixture.CreateContext();
-            var service = new CustomerServiceRequestService(db);
+            var service = CreateRequestService(db);
             var (success, _, data) = await service.GetRequestByIdAsync(requestUid);
 
             Assert.True(success);
@@ -322,7 +334,7 @@ public class StatusWorkflowTests
             bookingUid = await InsertBookingAsync(requestUid, "Accepted");
 
             await using var db = _fixture.CreateContext();
-            var bookingService = new BookingService(db, new PaymentService(db));
+            var bookingService = CreateBookingService(db);
 
             var (success, error) = await bookingService.StartJobAsync(bookingUid.Value, _fixture.ProviderUid);
             Assert.True(success, error);
@@ -347,7 +359,7 @@ public class StatusWorkflowTests
             bookingUid = await InsertBookingAsync(requestUid, "Pending");
 
             await using var db = _fixture.CreateContext();
-            var bookingService = new BookingService(db, new PaymentService(db));
+            var bookingService = CreateBookingService(db);
 
             var (success, error) = await bookingService.StartJobAsync(bookingUid.Value, _fixture.ProviderUid);
 
@@ -370,7 +382,7 @@ public class StatusWorkflowTests
             bookingUid = await InsertBookingAsync(requestUid, "Accepted");
 
             await using var db = _fixture.CreateContext();
-            var bookingService = new BookingService(db, new PaymentService(db));
+            var bookingService = CreateBookingService(db);
 
             var (success, error) = await bookingService.StartJobAsync(bookingUid.Value, _fixture.ProviderUid + 999_999);
 
@@ -403,7 +415,7 @@ public class StatusWorkflowTests
             }
 
             await using var db = _fixture.CreateContext();
-            var bookingService = new BookingService(db, new PaymentService(db));
+            var bookingService = CreateBookingService(db);
 
             var form = new BookingFormVm
             {

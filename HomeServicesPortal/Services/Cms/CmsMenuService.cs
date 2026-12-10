@@ -1,8 +1,10 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using HomeServicesPortal.Helpers;
 using HomeServicesPortal.Models.Cms;
 using HomeServicesPortal.Options;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 
 namespace HomeServicesPortal.Services.Cms;
@@ -17,17 +19,23 @@ public partial class CmsMenuService : ICmsMenuService
     private readonly ICmsGraphQlClient _graphQl;
     private readonly IMemoryCache _cache;
     private readonly CmsOptions _options;
+    private readonly IHostEnvironment _environment;
+    private readonly CmsAvailability _availability;
     private readonly ILogger<CmsMenuService> _logger;
 
     public CmsMenuService(
         ICmsGraphQlClient graphQl,
         IMemoryCache cache,
         IOptions<CmsOptions> options,
+        IHostEnvironment environment,
+        CmsAvailability availability,
         ILogger<CmsMenuService> logger)
     {
         _graphQl = graphQl;
         _cache = cache;
         _options = options.Value;
+        _environment = environment;
+        _availability = availability;
         _logger = logger;
     }
 
@@ -59,6 +67,11 @@ public partial class CmsMenuService : ICmsMenuService
             return cached;
         }
 
+        if (CmsEndpoints.Resolve(_options, _environment.IsDevelopment()) is null || _availability.IsDown)
+        {
+            return null;
+        }
+
         var query = $$"""
             {
               menu(status: PUBLISHED, where: { alias: { alias: "{{alias}}" } }) {
@@ -81,7 +94,7 @@ public partial class CmsMenuService : ICmsMenuService
             using var document = await _graphQl.ExecuteAsync(query, cancellationToken);
             if (document is null)
             {
-                _logger.LogWarning("CMS menu lookup failed for alias {Alias}: GraphQL returned no document.", alias);
+                _logger.LogDebug("CMS menu lookup failed for alias {Alias}: GraphQL returned no document.", alias);
                 return null;
             }
 

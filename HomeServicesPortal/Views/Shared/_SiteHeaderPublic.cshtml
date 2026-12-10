@@ -113,7 +113,14 @@
     IReadOnlyList<CmsMenuItem>? cmsNavItems = null;
     if (!isPortalUser)
     {
-        cmsNavItems = await CmsMenuService.GetMainMenuAsync();
+        try
+        {
+            cmsNavItems = await CmsMenuService.GetMainMenuAsync();
+        }
+        catch (Exception)
+        {
+            cmsNavItems = null;
+        }
     }
 }
 

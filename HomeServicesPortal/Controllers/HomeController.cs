@@ -5,7 +5,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using HomeServicesPortal.Data;
 using HomeServicesPortal.DTOs;
-using HomeServicesPortal.Helpers;
 using HomeServicesPortal.Interfaces;
 using HomeServicesPortal.Models;
 using HomeServicesPortal.Models.Cms;
@@ -23,6 +22,7 @@ public class HomeController : Controller
     private readonly IMemoryCache _cache;
     private readonly IServicePillarService _pillars;
     private readonly ICmsContentService _cmsContent;
+    private readonly ICmsCatchAllService _cmsCatchAll;
 
     private const string HomeStatsCacheKey = "home-public-stats";
 
@@ -32,7 +32,8 @@ public class HomeController : Controller
         AppDbContext db,
         IMemoryCache cache,
         IServicePillarService pillars,
-        ICmsContentService cmsContent)
+        ICmsContentService cmsContent,
+        ICmsCatchAllService cmsCatchAll)
     {
         _logger = logger;
         _authService = authService;
@@ -40,6 +41,7 @@ public class HomeController : Controller
         _cache = cache;
         _pillars = pillars;
         _cmsContent = cmsContent;
+        _cmsCatchAll = cmsCatchAll;
     }
 
     public async Task<IActionResult> Index(CancellationToken cancellationToken)
@@ -128,16 +130,14 @@ public class HomeController : Controller
         }
 
         // Prefer Orchard CMS content; fall back to the hard-coded Razor page if CMS is down.
-        var cmsPage = await _cmsContent.GetPageByPathAsync("about", cancellationToken);
-        return View(cmsPage);
+        return View(await TryGetCmsPageAsync("about", cancellationToken));
     }
 
     [Route("/privacy-policy")]
     public async Task<IActionResult> Privacy(CancellationToken cancellationToken)
     {
         // Prefer Orchard CMS content; fall back to the hard-coded Razor page if CMS is down.
-        var cmsPage = await _cmsContent.GetPageByPathAsync("privacy-policy", cancellationToken);
-        return View(cmsPage);
+        return View(await TryGetCmsPageAsync("privacy-policy", cancellationToken));
     }
 
     /// <summary>
@@ -151,19 +151,30 @@ public class HomeController : Controller
             return redirect;
         }
 
-        if (CmsCatchAllPaths.IsReserved(cmsPath))
-        {
-            return NotFound();
-        }
-
-        var path = cmsPath.Trim().Trim('/');
-        var cmsPage = await _cmsContent.GetPageByPathAsync(path, cancellationToken);
+        var cmsPage = await _cmsCatchAll.ResolvePublishedPageAsync(cmsPath, cancellationToken);
         if (cmsPage is null)
         {
             return NotFound();
         }
 
         return View("CmsPage", cmsPage);
+    }
+
+    private async Task<CmsPage?> TryGetCmsPageAsync(string path, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _cmsContent.GetPageByPathAsync(path, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "CMS page {Path} failed; using the built-in page.", path);
+            return null;
+        }
     }
 
     [Route("/terms-and-conditions")]

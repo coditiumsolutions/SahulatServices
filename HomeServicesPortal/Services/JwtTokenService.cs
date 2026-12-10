@@ -1,6 +1,7 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
+using HomeServicesPortal.Helpers;
 using HomeServicesPortal.Interfaces;
 using Microsoft.IdentityModel.Tokens;
 
@@ -17,8 +18,7 @@ public class JwtTokenService : IJwtTokenService
 
     public string CreateToken(int userId, string userType, string mobileNo)
     {
-        var key = _configuration["Jwt:Key"]
-                  ?? throw new InvalidOperationException("Jwt:Key is not configured.");
+        var key = JwtSigningKey.Require(_configuration["Jwt:Key"]);
         var issuer = _configuration["Jwt:Issuer"] ?? "SahulatGharTak";
         var audience = _configuration["Jwt:Audience"] ?? "SahulatGharTakClients";
         var expiryMinutes = int.TryParse(_configuration["Jwt:ExpiryMinutes"], out var mins) ? mins : 480;

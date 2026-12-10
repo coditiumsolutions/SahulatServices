@@ -1,7 +1,9 @@
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using HomeServicesPortal.Helpers;
 using HomeServicesPortal.Options;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 
 namespace HomeServicesPortal.Services.Cms;
@@ -14,17 +16,23 @@ public class CmsGraphQlClient : ICmsGraphQlClient
     private readonly HttpClient _httpClient;
     private readonly ICmsAuthService _authService;
     private readonly CmsOptions _options;
+    private readonly IHostEnvironment _environment;
+    private readonly CmsAvailability _availability;
     private readonly ILogger<CmsGraphQlClient> _logger;
 
     public CmsGraphQlClient(
         HttpClient httpClient,
         ICmsAuthService authService,
         IOptions<CmsOptions> options,
+        IHostEnvironment environment,
+        CmsAvailability availability,
         ILogger<CmsGraphQlClient> logger)
     {
         _httpClient = httpClient;
         _authService = authService;
         _options = options.Value;
+        _environment = environment;
+        _availability = availability;
         _logger = logger;
     }
 
@@ -36,10 +44,15 @@ public class CmsGraphQlClient : ICmsGraphQlClient
             return null;
         }
 
+        if (CmsEndpoints.Resolve(_options, _environment.IsDevelopment()) is null || _availability.IsDown)
+        {
+            return null;
+        }
+
         var accessToken = await _authService.GetAccessTokenAsync(cancellationToken);
         if (string.IsNullOrWhiteSpace(accessToken))
         {
-            _logger.LogWarning("CMS GraphQL request skipped: access token was unavailable.");
+            _logger.LogDebug("CMS GraphQL request skipped: access token was unavailable.");
             return null;
         }
 
@@ -67,11 +80,13 @@ public class CmsGraphQlClient : ICmsGraphQlClient
         }
         catch (OperationCanceledException ex)
         {
+            MarkDown();
             _logger.LogWarning(ex, "CMS GraphQL request timed out.");
             return null;
         }
         catch (HttpRequestException ex)
         {
+            MarkDown();
             _logger.LogWarning(ex, "CMS GraphQL request failed.");
             return null;
         }
@@ -80,6 +95,7 @@ public class CmsGraphQlClient : ICmsGraphQlClient
         {
             if (!response.IsSuccessStatusCode)
             {
+                MarkDown();
                 _logger.LogWarning("CMS GraphQL request returned status {StatusCode}.", (int)response.StatusCode);
                 return null;
             }
@@ -92,6 +108,7 @@ public class CmsGraphQlClient : ICmsGraphQlClient
             }
             catch (JsonException ex)
             {
+                MarkDown();
                 _logger.LogWarning(ex, "CMS GraphQL response was not valid JSON.");
                 return null;
             }
@@ -125,4 +142,7 @@ public class CmsGraphQlClient : ICmsGraphQlClient
             return document;
         }
     }
+
+    private void MarkDown() =>
+        _availability.MarkDown(TimeSpan.FromSeconds(_options.ClampFailureCooldownSeconds()));
 }
