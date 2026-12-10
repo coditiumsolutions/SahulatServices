@@ -12,6 +12,7 @@ public sealed class CmsCatchAllService : ICmsCatchAllService
     private readonly CmsAvailability _availability;
     private readonly CmsOptions _options;
     private readonly IHostEnvironment _environment;
+    private readonly CmsCacheSignal _cacheSignal;
     private readonly ILogger<CmsCatchAllService> _logger;
 
     public CmsCatchAllService(
@@ -20,6 +21,7 @@ public sealed class CmsCatchAllService : ICmsCatchAllService
         CmsAvailability availability,
         IOptions<CmsOptions> options,
         IHostEnvironment environment,
+        CmsCacheSignal cacheSignal,
         ILogger<CmsCatchAllService> logger)
     {
         _content = content;
@@ -27,6 +29,7 @@ public sealed class CmsCatchAllService : ICmsCatchAllService
         _availability = availability;
         _options = options.Value;
         _environment = environment;
+        _cacheSignal = cacheSignal;
         _logger = logger;
     }
 
@@ -48,6 +51,7 @@ public sealed class CmsCatchAllService : ICmsCatchAllService
             return null;
         }
 
+        var observedGeneration = _cacheSignal.Generation;
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeoutCts.CancelAfter(TimeSpan.FromSeconds(_options.ClampCatchAllTimeoutSeconds()));
 
@@ -61,7 +65,7 @@ public sealed class CmsCatchAllService : ICmsCatchAllService
 
             if (lookup.ConfirmedMissing)
             {
-                _notFound.Remember(path);
+                _notFound.Remember(path, observedGeneration);
             }
 
             return null;

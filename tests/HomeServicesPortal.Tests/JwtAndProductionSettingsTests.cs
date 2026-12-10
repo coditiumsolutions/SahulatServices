@@ -68,7 +68,7 @@ public class ProductionSettingsExampleTests
         var root = document.RootElement;
 
         Assert.Equal(
-            new[] { "AllowedHosts", "AppConfig", "FileStorage", "Firebase", "Jwt", "Logging", "Nominatim", "Notifications", "Otp" },
+            new[] { "AllowedHosts", "AppConfig", "Cms", "FileStorage", "Firebase", "Jwt", "Logging", "Nominatim", "Notifications", "Otp" },
             root.EnumerateObject().Select(property => property.Name).OrderBy(name => name, StringComparer.Ordinal).ToArray());
 
         var jwt = root.GetProperty("Jwt");
@@ -78,6 +78,7 @@ public class ProductionSettingsExampleTests
         Assert.Equal(480, jwt.GetProperty("ExpiryMinutes").GetInt32());
         Assert.Equal("*", root.GetProperty("AllowedHosts").GetString());
         Assert.Equal("path/to/firebase-service-account.json", root.GetProperty("Firebase").GetProperty("ServiceAccountPath").GetString());
+        Assert.Equal(string.Empty, root.GetProperty("Cms").GetProperty("WebhookSecret").GetString());
         Assert.DoesNotContain("Password=", json, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("BEGIN PRIVATE KEY", json, StringComparison.Ordinal);
 
