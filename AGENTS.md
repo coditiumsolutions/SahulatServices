@@ -56,6 +56,17 @@ A git-ignored `.env` at the repo root holds the admin portal test login as `user
 - Never copy the username or password into any tracked file, doc, commit message, log or chat reply, and never commit `.env` (it is already in `.gitignore`).
 - Remember the DB is shared with production, so keep portal testing read-only unless the change under test needs a write, and restore anything you change.
 
+### Headless CMS (Orchard Core): use the live CMS in dev
+
+The `/about` and `/privacy-policy` pages, the public header nav (menu alias `main-menu`) and catch-all CMS pages come from the Sahulat CMS over GraphQL (`CmsContentService`, `CmsMenuService`; options in `Options/CmsOptions.cs`, config section `Cms`). Every CMS call fails soft: if the CMS is unreachable or returns nothing, the Razor fallback content in the views renders instead.
+
+- Local dev points at the **live** CMS, not a local Orchard instance: `Cms:BaseUrl` = `https://cms.sahulatghartak.com`, `Cms:ClientId` = `sahulat-mvc-headless`, and `Cms:ClientSecret` = the OpenID client-credentials secret. These go in the git-ignored `HomeServicesPortal/appsettings.Development.json`.
+- Where the secret is: on TAZ it is already set in `HomeServicesPortal/appsettings.Development.json` (`Cms:ClientSecret`). On another machine, copy it from TAZ's file or from the server (`/var/www/sahulatghartak/appsettings.Production.json`, key `Cms:ClientSecret`; the CMS side is `Sahulat__OpenIdClientSecret` in `/etc/sahulat-cms.env`), or ask Rayder.
+- Never print the secret, paste it into chat or logs, or put it in a tracked file. The `*.example.json` files keep it blank.
+- CMS responses are cached for `Cms:CacheDurationMinutes` (10). Restart the app to see a CMS edit right away.
+- The live CMS holds production content, so treat it as read-only from dev. Change pages or menus only when the task is a content change, through the CMS admin at `https://cms.sahulatghartak.com/Admin`. Content lives in the CMS database, not in git.
+- CMS code is a separate repo, `coditiumsolutions/CMS_Sahulat` (Orchard Core 3, net10.0, SQLite), deployed only by running its manual `Deploy Sahulat CMS to GCP` workflow. Locally it is at `..\Web CMS`.
+- Leave `Cms:BaseUrl` empty to switch the CMS off; the site then serves only the Razor fallbacks.
 ## Architecture
 
 ### The two-DbContext situation (critical to understand before touching data access)
