@@ -56,6 +56,8 @@ jobs:
       run: |
         echo "${{ secrets.GCP_VM_SSH_KEY }}" > deploy_key
         chmod 600 deploy_key
+        # appsettings.Production.json and appsettings.json live only on the server.
+        # --exclude keeps --delete from removing them. Do not add --delete-excluded.
         rsync -avz --delete --exclude='appsettings.Production.json' --exclude='appsettings.json' --exclude='wwwroot/downloads/**' --exclude='wwwroot/uploads/providers/**' -e "ssh -i deploy_key -o StrictHostKeyChecking=no" ./publish/ ${{ secrets.GCP_VM_USER }}@${{ secrets.GCP_VM_HOST }}:${{ secrets.GCP_APP_PATH }}
         rm deploy_key
 
