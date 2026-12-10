@@ -93,6 +93,8 @@ public class CmsCatchAllPathTests
     [InlineData("app/open")]
     [InlineData("admin")]
     [InlineData("Admin/Dashboard")]
+    [InlineData("cms-hooks")]
+    [InlineData("cms-hooks/cache-purge")]
     [InlineData("client/dashboard")]
     [InlineData("provider/requests")]
     [InlineData("css/site.css")]
@@ -383,6 +385,7 @@ public class CmsFailSoftTests
             Microsoft.Extensions.Options.Options.Create(new CmsOptions { BaseUrl = "https://cms.example" }),
             new TestHostEnvironment(development: false),
             new CmsAvailability(),
+            new CmsCacheSignal(),
             NullLogger<CmsContentService>.Instance);
 
         var missing = await service.LookupPageAsync("missing-page");
@@ -402,8 +405,8 @@ public class CmsFailSoftTests
         var options = Microsoft.Extensions.Options.Options.Create(new CmsOptions());
         var env = new TestHostEnvironment(development: false);
         var availability = new CmsAvailability();
-        var content = new CmsContentService(graph, new MemoryCache(new MemoryCacheOptions()), options, env, availability, NullLogger<CmsContentService>.Instance);
-        var menu = new CmsMenuService(graph, new MemoryCache(new MemoryCacheOptions()), options, env, availability, NullLogger<CmsMenuService>.Instance);
+        var content = new CmsContentService(graph, new MemoryCache(new MemoryCacheOptions()), options, env, availability, new CmsCacheSignal(), NullLogger<CmsContentService>.Instance);
+        var menu = new CmsMenuService(graph, new MemoryCache(new MemoryCacheOptions()), options, env, availability, new CmsCacheSignal(), NullLogger<CmsMenuService>.Instance);
 
         Assert.Null(await content.GetPageByPathAsync("about"));
         Assert.Null(await menu.GetMainMenuAsync());
@@ -480,14 +483,18 @@ public class CmsFailSoftTests
         Assert.False(expiring.Contains("soon-gone"));
     }
 
-    private static CmsCatchAllService CreateCatchAll(ContentFake content, CmsOptions options, bool development) =>
-        new(
+    private static CmsCatchAllService CreateCatchAll(ContentFake content, CmsOptions options, bool development)
+    {
+        var signal = new CmsCacheSignal();
+        return new CmsCatchAllService(
             content,
-            new CmsNotFoundCache(Microsoft.Extensions.Options.Options.Create(options)),
+            new CmsNotFoundCache(Microsoft.Extensions.Options.Options.Create(options), signal),
             new CmsAvailability(),
             Microsoft.Extensions.Options.Options.Create(options),
             new TestHostEnvironment(development),
+            signal,
             NullLogger<CmsCatchAllService>.Instance);
+    }
 
     private sealed class AuthFake : ICmsAuthService
     {

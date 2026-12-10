@@ -21,6 +21,7 @@ public partial class CmsMenuService : ICmsMenuService
     private readonly CmsOptions _options;
     private readonly IHostEnvironment _environment;
     private readonly CmsAvailability _availability;
+    private readonly CmsCacheSignal _cacheSignal;
     private readonly ILogger<CmsMenuService> _logger;
 
     public CmsMenuService(
@@ -29,6 +30,7 @@ public partial class CmsMenuService : ICmsMenuService
         IOptions<CmsOptions> options,
         IHostEnvironment environment,
         CmsAvailability availability,
+        CmsCacheSignal cacheSignal,
         ILogger<CmsMenuService> logger)
     {
         _graphQl = graphQl;
@@ -36,6 +38,7 @@ public partial class CmsMenuService : ICmsMenuService
         _options = options.Value;
         _environment = environment;
         _availability = availability;
+        _cacheSignal = cacheSignal;
         _logger = logger;
     }
 
@@ -89,6 +92,7 @@ public partial class CmsMenuService : ICmsMenuService
             }
             """;
 
+        var snapshot = _cacheSignal.Capture();
         try
         {
             using var document = await _graphQl.ExecuteAsync(query, cancellationToken);
@@ -166,8 +170,18 @@ public partial class CmsMenuService : ICmsMenuService
                 }
             }
 
+            if (!snapshot.IsCurrent(_cacheSignal))
+            {
+                return result;
+            }
+
             var minutes = _options.CacheDurationMinutes > 0 ? _options.CacheDurationMinutes : 10;
-            _cache.Set(cacheKey, (IReadOnlyList<CmsMenuItem>)result, TimeSpan.FromMinutes(minutes));
+            var entryOptions = new MemoryCacheEntryOptions
+            {
+                AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(minutes)
+            };
+            entryOptions.AddExpirationToken(snapshot.ChangeToken);
+            _cache.Set(cacheKey, (IReadOnlyList<CmsMenuItem>)result, entryOptions);
             return result;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

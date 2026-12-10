@@ -54,6 +54,12 @@ public class CmsOptions
     /// <summary>After a transport failure, skip further CMS calls for this long. Default 30 seconds. Clamped to 5–120.</summary>
     public int FailureCooldownSeconds { get; set; } = 30;
 
+    /// <summary>
+    /// Shared secret for <c>POST /cms-hooks/cache-purge</c> (header <c>X-Cms-Webhook-Secret</c>).
+    /// Empty disables the endpoint. Bind from the server environment or untracked appsettings — never commit a real value.
+    /// </summary>
+    public string WebhookSecret { get; set; } = string.Empty;
+
     public int ClampTimeoutSeconds() => Math.Clamp(TimeoutSeconds <= 0 ? 4 : TimeoutSeconds, 1, 15);
 
     public int ClampMediaTimeoutSeconds() => Math.Clamp(MediaTimeoutSeconds <= 0 ? 8 : MediaTimeoutSeconds, 1, 20);

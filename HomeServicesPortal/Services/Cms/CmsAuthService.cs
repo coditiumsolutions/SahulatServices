@@ -13,6 +13,7 @@ namespace HomeServicesPortal.Services.Cms;
 /// </summary>
 public class CmsAuthService : ICmsAuthService
 {
+    // Not attached to CmsCacheSignal. A content publish must not force a new OpenID token.
     private const string CacheKey = "cms:orchard:access-token";
     private const int ExpirySafetyMarginSeconds = 60;
     private const int MinimumCacheSeconds = 30;

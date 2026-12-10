@@ -14,6 +14,7 @@ public static class CmsCatchAllPaths
         "app",
         "client",
         "client-dashboard",
+        "cms-hooks",
         "connect",
         "css",
         "dev",

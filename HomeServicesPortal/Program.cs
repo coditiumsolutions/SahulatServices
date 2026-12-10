@@ -111,6 +111,7 @@ builder.Services.Configure<OtpOptions>(builder.Configuration.GetSection(OtpOptio
 builder.Services.Configure<FileStorageOptions>(builder.Configuration.GetSection(FileStorageOptions.SectionName));
 builder.Services.Configure<CmsOptions>(builder.Configuration.GetSection(CmsOptions.SectionName));
 builder.Services.AddSingleton<CmsAvailability>();
+builder.Services.AddSingleton<CmsCacheSignal>();
 builder.Services.AddSingleton<CmsNotFoundCache>();
 builder.Services.AddHttpClient<ICmsAuthService, CmsAuthService>((sp, client) =>
     ConfigureCmsApiClient(client, sp.GetRequiredService<IOptions<CmsOptions>>().Value, isDevelopment));
